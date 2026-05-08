@@ -122,6 +122,11 @@ export const tauriFs = {
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<void>('save_text_file', { path, content });
   },
+  saveFileDialog: async (defaultName: string, content: string): Promise<boolean> => {
+    if (!isTauriAvailable) throw new Error('Tauri 不可用');
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<boolean>('save_file_dialog', { defaultName, content });
+  },
 };
 
 export const api = mockApi;

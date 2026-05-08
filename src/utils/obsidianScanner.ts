@@ -15,6 +15,7 @@ import {
   type ObsidianConcept
 } from './obsidianParser';
 import { api, tauriFs, isTauri } from './api';
+import { parseBookMarkdown } from './markdownParser';
 import type { Book, KnowledgeCard, Highlight, Summary } from '@/types';
 
 export interface ScanResult {
@@ -46,10 +47,20 @@ export class ObsidianVaultScanner {
     
     try {
       await this.scanBooks(result);
+    } catch (error) {
+      result.errors.push(`扫描书籍失败: ${error}`);
+    }
+
+    try {
       await this.scanConcepts(result);
+    } catch (error) {
+      result.errors.push(`扫描概念失败: ${error}`);
+    }
+
+    try {
       await this.scanSources(result);
     } catch (error) {
-      result.errors.push(`扫描失败: ${error}`);
+      result.errors.push(`扫描来源失败: ${error}`);
     }
     
     return result;
@@ -57,6 +68,7 @@ export class ObsidianVaultScanner {
   
   private async scanBooks(result: ScanResult): Promise<void> {
     const bookFiles = await this.listMarkdownFiles(this.vault.raw.books);
+    console.log(`[Recap] 扫描书籍目录: ${this.vault.raw.books}, 找到 ${bookFiles.length} 个文件`);
     
     for (const file of bookFiles) {
       try {
@@ -114,6 +126,7 @@ export class ObsidianVaultScanner {
   
   private async scanConcepts(result: ScanResult): Promise<void> {
     const conceptFiles = await this.listMarkdownFiles(this.vault.wiki.concepts);
+    console.log(`[Recap] 扫描概念目录: ${this.vault.wiki.concepts}, 找到 ${conceptFiles.length} 个文件`);
     
     for (const file of conceptFiles) {
       try {
@@ -171,6 +184,7 @@ export class ObsidianVaultScanner {
   
   private async scanSources(result: ScanResult): Promise<void> {
     const sourceFiles = await this.listMarkdownFiles(this.vault.wiki.sources);
+    console.log(`[Recap] 扫描来源目录: ${this.vault.wiki.sources}, 找到 ${sourceFiles.length} 个文件`);
     
     for (const file of sourceFiles) {
       try {
@@ -225,7 +239,12 @@ export class ObsidianVaultScanner {
   
   private async listMarkdownFiles(directory: string): Promise<string[]> {
     if (isTauri) {
-      return tauriFs.listMarkdownFiles(directory);
+      try {
+        return await tauriFs.listMarkdownFiles(directory);
+      } catch (error) {
+        console.warn(`[Recap] 列出目录失败 ${directory}:`, error);
+        return [];
+      }
     }
     return [];
   }
@@ -247,6 +266,168 @@ export class ObsidianVaultScanner {
   getVault(): ObsidianVault {
     return this.vault;
   }
+}
+
+export async function scanObsidian(vaultPath: string): Promise<ScanResult> {
+  console.log(`[Recap] 开始扫描 Obsidian Vault: ${vaultPath}`);
+  const scanner = new ObsidianVaultScanner(vaultPath);
+  const result = await scanner.scanAll();
+  console.log(`[Recap] 扫描完成: ${result.books.length} 本书, ${result.concepts.length} 个概念, ${result.sources.length} 个来源, ${result.errors.length} 个错误`);
+  return result;
+}
+
+export async function scanDirectoryForBooks(dirPath: string): Promise<ScanResult> {
+  console.log(`[Recap] 开始扫描目录: ${dirPath}`);
+  const result: ScanResult = {
+    books: [],
+    concepts: [],
+    sources: [],
+    totalQuotes: 0,
+    totalCards: 0,
+    errors: [],
+  };
+
+  if (!isTauri) {
+    result.errors.push('Tauri 不可用，无法扫描目录');
+    return result;
+  }
+
+  let files: string[];
+  try {
+    files = await tauriFs.listMarkdownFiles(dirPath);
+    console.log(`[Recap] 在 ${dirPath} 中找到 ${files.length} 个 Markdown 文件`);
+  } catch (error) {
+    result.errors.push(`读取目录失败: ${error}`);
+    return result;
+  }
+
+  for (const file of files) {
+    try {
+      const content = await tauriFs.readTextFile(file);
+      const parsed = parseBookMarkdown(content);
+
+      if (!parsed.book.title) {
+        continue;
+      }
+
+      const book: Book = {
+        id: generateId(),
+        title: parsed.book.title,
+        author: parsed.book.author || '',
+        description: parsed.book.description,
+        tags: parsed.book.tags || [],
+        reading_status: parsed.book.reading_status || 'to-read',
+        file_path: file,
+        highlights: parsed.highlights.map(h => ({
+          id: generateId(),
+          ...h,
+          timestamp: new Date().toISOString(),
+        })),
+        summaries: parsed.summaries.map(s => ({
+          id: generateId(),
+          ...s,
+          timestamp: new Date().toISOString(),
+        })),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+
+      result.books.push(book);
+      result.totalQuotes += book.highlights.length;
+      result.totalCards += parsed.cards.length;
+    } catch (error) {
+      result.errors.push(`解析文件失败 ${file}: ${error}`);
+    }
+  }
+
+  console.log(`[Recap] 目录扫描完成: ${result.books.length} 本书, ${result.errors.length} 个错误`);
+  return result;
+}
+
+export async function importScanResults(
+  scanResult: ScanResult,
+  setBooks: (books: Book[]) => void,
+  setCards: (cards: KnowledgeCard[]) => void
+): Promise<void> {
+  console.log(`[Recap] 开始导入扫描结果: ${scanResult.books.length} 本书, ${scanResult.concepts.length} 个概念`);
+
+  for (const bookData of scanResult.books) {
+    try {
+      const newBook = await api.books.add({
+        title: bookData.title,
+        author: bookData.author,
+        description: bookData.description,
+        tags: bookData.tags,
+        reading_status: bookData.reading_status,
+        file_path: bookData.file_path,
+        highlights: [],
+        summaries: [],
+      });
+      
+      for (const highlight of bookData.highlights) {
+        await api.highlights.add(newBook.id, {
+          content: highlight.content,
+          chapter: highlight.chapter,
+          page: highlight.page,
+          color: highlight.color,
+        });
+      }
+      
+      for (const summary of bookData.summaries) {
+        await api.summaries.add(newBook.id, {
+          content: summary.content,
+          chapter: summary.chapter,
+        });
+      }
+      
+      const reflections = bookData.summaries.map(s => s.content);
+      for (const highlight of bookData.highlights) {
+        const cardData = convertToCard(
+          { id: highlight.id, content: highlight.content, context: highlight.chapter, links: [] },
+          reflections,
+          bookData.title,
+          bookData.file_path || ''
+        );
+        
+        await api.cards.add({
+          ...cardData,
+          book_id: newBook.id,
+          book_title: newBook.title,
+        });
+      }
+    } catch (error) {
+      console.error(`导入书籍失败: ${bookData.title}`, error);
+    }
+  }
+  
+  for (const concept of scanResult.concepts) {
+    try {
+      const cardData = convertConceptToCard(concept);
+      await api.cards.add({
+        ...cardData,
+        book_title: `📚 概念: ${concept.title}`,
+      });
+    } catch (error) {
+      console.error(`导入概念卡片失败: ${concept.title}`, error);
+    }
+  }
+  
+  const updatedBooks = await api.books.getList();
+  const updatedCards = await api.cards.getList();
+  
+  setBooks(updatedBooks);
+  setCards(updatedCards);
+  console.log(`[Recap] 导入完成`);
+}
+
+export async function importFromObsidian(
+  vaultPath: string,
+  setBooks: (books: Book[]) => void,
+  setCards: (cards: KnowledgeCard[]) => void
+): Promise<ScanResult> {
+  const result = await scanObsidian(vaultPath);
+  await importScanResults(result, setBooks, setCards);
+  return result;
 }
 
 export class ObsidianSyncManager {
@@ -284,7 +465,7 @@ export class ObsidianSyncManager {
     result: 'correct' | 'incorrect' | 'skipped',
     masteryLevel: number
   ): Promise<void> {
-    const reviewFilePath = `${this.vault.wiki.reviews}/${reviewDate}.md`;
+    const reviewFilePath = `${this.vault.wiki.reviews}${reviewDate}.md`;
     
     let existingContent = '';
     try {
@@ -353,108 +534,20 @@ date: ${date}
   }
   
   private async readFile(filePath: string): Promise<string> {
-    const response = await fetch(`/api/read-file?path=${encodeURIComponent(filePath)}`);
-    if (!response.ok) {
-      throw new Error(`无法读取文件: ${filePath}`);
+    if (isTauri) {
+      return tauriFs.readTextFile(filePath);
     }
-    return response.text();
+    throw new Error('Tauri 不可用，无法读取文件');
   }
   
   private async writeFile(filePath: string, content: string): Promise<void> {
-    const response = await fetch('/api/write-file', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: filePath, content }),
-    });
-    
-    if (!response.ok) {
-      throw new Error(`无法写入文件: ${filePath}`);
+    if (isTauri) {
+      return tauriFs.saveTextFile(filePath, content);
     }
+    throw new Error('Tauri 不可用，无法写入文件');
   }
   
   getVault(): ObsidianVault {
     return this.vault;
   }
-}
-
-export async function importFromObsidian(
-  vaultPath: string,
-  setBooks: (books: Book[]) => void,
-  setCards: (cards: KnowledgeCard[]) => void
-): Promise<ScanResult> {
-  const scanner = new ObsidianVaultScanner(vaultPath);
-  const result = await scanner.scanAll();
-  
-  const importedBooks: Book[] = [];
-  
-  for (const bookData of result.books) {
-    try {
-      const newBook = await api.books.add({
-        title: bookData.title,
-        author: bookData.author,
-        description: bookData.description,
-        tags: bookData.tags,
-        reading_status: bookData.reading_status,
-        file_path: bookData.file_path,
-        highlights: [],
-        summaries: [],
-      });
-      
-      for (const highlight of bookData.highlights) {
-        await api.highlights.add(newBook.id, {
-          content: highlight.content,
-          chapter: highlight.chapter,
-          page: highlight.page,
-          color: highlight.color,
-        });
-      }
-      
-      for (const summary of bookData.summaries) {
-        await api.summaries.add(newBook.id, {
-          content: summary.content,
-          chapter: summary.chapter,
-        });
-      }
-      
-      const reflections = bookData.summaries.map(s => s.content);
-      for (const highlight of bookData.highlights) {
-        const cardData = convertToCard(
-          { id: highlight.id, content: highlight.content, context: highlight.chapter, links: [] },
-          reflections,
-          bookData.title,
-          bookData.file_path || ''
-        );
-        
-        await api.cards.add({
-          ...cardData,
-          book_id: newBook.id,
-          book_title: newBook.title,
-        });
-      }
-      
-      importedBooks.push(newBook);
-    } catch (error) {
-      console.error(`导入书籍失败: ${bookData.title}`, error);
-    }
-  }
-  
-  for (const concept of result.concepts) {
-    try {
-      const cardData = convertConceptToCard(concept);
-      await api.cards.add({
-        ...cardData,
-        book_title: `📚 概念: ${concept.title}`,
-      });
-    } catch (error) {
-      console.error(`导入概念卡片失败: ${concept.title}`, error);
-    }
-  }
-  
-  const updatedBooks = await api.books.getList();
-  const updatedCards = await api.cards.getList();
-  
-  setBooks(updatedBooks);
-  setCards(updatedCards);
-  
-  return result;
 }

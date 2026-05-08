@@ -77,24 +77,28 @@ export interface ReviewRecord {
   mastery_level: number;
 }
 
-export const getObsidianVault = (basePath: string): ObsidianVault => ({
-  path: basePath,
-  raw: {
-    books: `${basePath}/raw/05-books`,
-    articles: `${basePath}/raw/01-articles`,
-    papers: `${basePath}/raw/02-papers`,
-    transcripts: `${basePath}/raw/03-transcripts`,
-    archive: `${basePath}/raw/09-archive`,
-  },
-  wiki: {
-    concepts: `${basePath}/wiki/concepts`,
-    entities: `${basePath}/wiki/entities`,
-    sources: `${basePath}/wiki/sources`,
-    syntheses: `${basePath}/wiki/syntheses`,
-    reviews: `${basePath}/wiki/reviews`,
-  },
-  notes: `${basePath}/notes`,
-});
+export const getObsidianVault = (basePath: string): ObsidianVault => {
+  const sep = basePath.includes('\\') ? '\\' : '/';
+  const join = (...parts: string[]) => parts.join(sep);
+  return {
+    path: basePath,
+    raw: {
+      books: join(basePath, 'raw', '05-books'),
+      articles: join(basePath, 'raw', '01-articles'),
+      papers: join(basePath, 'raw', '02-papers'),
+      transcripts: join(basePath, 'raw', '03-transcripts'),
+      archive: join(basePath, 'raw', '09-archive'),
+    },
+    wiki: {
+      concepts: join(basePath, 'wiki', 'concepts'),
+      entities: join(basePath, 'wiki', 'entities'),
+      sources: join(basePath, 'wiki', 'sources'),
+      syntheses: join(basePath, 'wiki', 'syntheses'),
+      reviews: join(basePath, 'wiki', 'reviews'),
+    },
+    notes: join(basePath, 'notes'),
+  };
+};
 
 export function generateId(): string {
   return crypto.randomUUID();

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { BookOpen, Plus, FolderOpen, Upload, ChevronRight, Highlighter, FileText, Database } from 'lucide-react';
 import { useStore } from '@/store/useStore';
-import { api } from '@/utils/api';
+import { api, tauriFs, isTauri } from '@/utils/api';
+import { scanDirectoryForBooks, importScanResults } from '@/utils/obsidianScanner';
 import type { Book } from '@/types';
 import BookDetail from './BookDetail';
 
@@ -18,21 +19,14 @@ export default function BooksList({ onAddBook, onImport, onObsidianImport }: Boo
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
 
   const selectAndScanDirectory = async () => {
+    if (!isTauri) return;
     try {
-      const dirPath = await api.fs.selectDirectory();
+      const dirPath = await tauriFs.selectDirectory();
       if (dirPath) {
         setIsScanning(true);
-        const foundBooks = await api.fs.scanDirectory(dirPath);
-        if (foundBooks.length > 0) {
-          for (const book of foundBooks) {
-            try {
-              await api.books.add(book);
-            } catch (e) {
-              console.error('添加书籍失败:', e);
-            }
-          }
-          const updatedBooks = await api.books.getList();
-          setBooks(updatedBooks);
+        const result = await scanDirectoryForBooks(dirPath);
+        if (result.books.length > 0) {
+          await importScanResults(result, setBooks, useStore.getState().setCards);
         }
       }
     } catch (error) {

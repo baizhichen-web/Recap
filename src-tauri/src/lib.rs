@@ -399,6 +399,27 @@ async fn save_text_file(path: String, content: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn save_file_dialog(app: tauri::AppHandle, default_name: String, content: String) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let file = app.dialog().file()
+        .add_filter("Markdown", &["md"])
+        .set_file_name(&default_name)
+        .blocking_save_file();
+    match file {
+        Some(path) => {
+            let file_path = PathBuf::from(path.to_string());
+            if let Some(parent) = file_path.parent() {
+                fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {}", e))?;
+            }
+            let mut f = File::create(&file_path).map_err(|e| format!("创建文件失败: {}", e))?;
+            f.write_all(content.as_bytes()).map_err(|e| format!("写入文件失败: {}", e))?;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
+#[tauri::command]
 async fn scan_directory(path: String) -> Result<Vec<Book>, String> {
     let dir_path = PathBuf::from(&path);
     
@@ -476,6 +497,7 @@ pub fn run() {
             read_text_file,
             list_markdown_files,
             save_text_file,
+            save_file_dialog,
             scan_directory,
             get_settings,
             update_settings,

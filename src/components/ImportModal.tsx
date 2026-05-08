@@ -164,11 +164,16 @@ export default function ImportModal({ isOpen, onClose }: ImportModalProps) {
     }
   };
 
-  const downloadFile = (content: string, filename: string) => {
+  const downloadFile = async (content: string, filename: string) => {
     if (isTauri) {
-      tauriFs.saveTextFile(filename, content).catch(() => {
+      try {
+        const saved = await tauriFs.saveFileDialog(filename, content);
+        if (!saved) {
+          fallbackDownload(content, filename);
+        }
+      } catch {
         fallbackDownload(content, filename);
-      });
+      }
     } else {
       fallbackDownload(content, filename);
     }

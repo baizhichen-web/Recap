@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { X, FolderOpen, Scan, CheckCircle, AlertCircle, BookOpen, Layers, Sparkles } from 'lucide-react';
+import { X, FolderOpen, Scan, CheckCircle, AlertCircle, BookOpen, Layers, Sparkles, Search } from 'lucide-react';
 import { useStore } from '@/store/useStore';
-import { importFromObsidian, type ScanResult } from '@/utils/obsidianScanner';
+import { scanObsidian, scanDirectoryForBooks, importScanResults, type ScanResult } from '@/utils/obsidianScanner';
 import { tauriFs, isTauri } from '@/utils/api';
 import type { Book, KnowledgeCard } from '@/types';
 
@@ -10,24 +10,23 @@ interface ObsidianImportProps {
   onClose: () => void;
 }
 
+type ScanMode = 'vault' | 'directory';
+
 export default function ObsidianImport({ isOpen, onClose }: ObsidianImportProps) {
   const { setBooks, setCards } = useStore();
-  const [vaultPath, setVaultPath] = useState('e:\\Desktop\\AI_itself\\workspace_with_aiworkspace_with_ai\\bAI\\bAI');
+  const [vaultPath, setVaultPath] = useState('');
+  const [scanMode, setScanMode] = useState<ScanMode>('directory');
   const [isScanning, setIsScanning] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState(false);
-  
-  const [selectBooks, setSelectBooks] = useState(true);
-  const [selectConcepts, setSelectConcepts] = useState(true);
-  const [selectSources, setSelectSources] = useState(true);
 
   if (!isOpen) return null;
 
   const handleScan = async () => {
     if (!vaultPath.trim()) {
-      setError('请输入 Obsidian Vault 路径');
+      setError('请输入或选择目录路径');
       return;
     }
 
@@ -36,8 +35,21 @@ export default function ObsidianImport({ isOpen, onClose }: ObsidianImportProps)
     setScanResult(null);
 
     try {
-      const result = await importFromObsidian(vaultPath, setBooks, setCards);
+      let result: ScanResult;
+      if (scanMode === 'vault') {
+        result = await scanObsidian(vaultPath);
+      } else {
+        result = await scanDirectoryForBooks(vaultPath);
+      }
       setScanResult(result);
+
+      if (result.books.length === 0 && result.concepts.length === 0 && result.sources.length === 0) {
+        if (result.errors.length > 0) {
+          setError(`未找到可导入的内容。错误信息：${result.errors[0]}`);
+        } else {
+          setError('该目录下没有找到可识别的 Markdown 文件。请确认路径正确且目录中有 .md 文件。');
+        }
+      }
     } catch (err) {
       console.error('扫描失败:', err);
       setError(err instanceof Error ? err.message : '扫描失败，请检查路径是否正确');
@@ -53,7 +65,7 @@ export default function ObsidianImport({ isOpen, onClose }: ObsidianImportProps)
     setError(null);
 
     try {
-      await importFromObsidian(vaultPath, setBooks, setCards);
+      await importScanResults(scanResult, setBooks, setCards);
       setImportSuccess(true);
     } catch (err) {
       console.error('导入失败:', err);
@@ -64,35 +76,42 @@ export default function ObsidianImport({ isOpen, onClose }: ObsidianImportProps)
   };
 
   const handleClose = () => {
-    setVaultPath('e:\\Desktop\\AI_itself\\workspace_with_aiworkspace_with_ai\\bAI\\bAI');
     setScanResult(null);
     setError(null);
     setImportSuccess(false);
     onClose();
   };
 
+  const handleBrowse = async () => {
+    if (!isTauri) return;
+    try {
+      const dir = await tauriFs.selectDirectory();
+      if (dir) setVaultPath(dir);
+    } catch (err) {
+      console.error('选择目录失败:', err);
+    }
+  };
+
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
-        {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-cream-200">
           <div className="flex items-center gap-2">
             <FolderOpen className="w-5 h-5 text-cream-600" />
-            <h2 className="font-display text-xl text-cream-800">从 Obsidian 导入</h2>
+            <h2 className="font-display text-xl text-cream-800">从文件导入</h2>
           </div>
           <button onClick={handleClose} className="text-cream-400 hover:text-cream-600">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Body */}
         <div className="flex-1 overflow-auto p-4">
           {importSuccess ? (
             <div className="text-center py-8">
               <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
               <h3 className="font-display text-lg text-cream-800 mb-2">导入成功！</h3>
               <p className="text-cream-600 mb-4">
-                已从 Obsidian Vault 导入 {scanResult?.books.length || 0} 本书籍和 {scanResult?.concepts.length || 0} 个概念
+                已导入 {scanResult?.books.length || 0} 本书籍和 {scanResult?.concepts.length || 0} 个概念
               </p>
               <div className="flex justify-center gap-4 mb-4">
                 <div className="text-center">
@@ -108,7 +127,7 @@ export default function ObsidianImport({ isOpen, onClose }: ObsidianImportProps)
                 完成
               </button>
             </div>
-          ) : scanResult ? (
+          ) : scanResult && scanResult.books.length > 0 ? (
             <div className="space-y-4">
               <div className="card-base p-4">
                 <h3 className="font-medium text-cream-800 mb-3 flex items-center gap-2">
@@ -129,6 +148,17 @@ export default function ObsidianImport({ isOpen, onClose }: ObsidianImportProps)
                         {scanResult.books.reduce((sum, b) => sum + b.highlights.length, 0)} 条划线
                       </span>
                     </div>
+                  )}
+
+                  {scanResult.books.slice(0, 5).map((book, i) => (
+                    <div key={i} className="flex items-center gap-2 p-2 bg-cream-50 rounded ml-4">
+                      <BookOpen className="w-3 h-3 text-cream-400" />
+                      <span className="text-xs text-cream-700">{book.title}</span>
+                      {book.author && <span className="text-xs text-cream-400">— {book.author}</span>}
+                    </div>
+                  ))}
+                  {scanResult.books.length > 5 && (
+                    <p className="text-xs text-cream-400 ml-4">...还有 {scanResult.books.length - 5} 本</p>
                   )}
                   
                   {scanResult.concepts.length > 0 && (
@@ -185,25 +215,51 @@ export default function ObsidianImport({ isOpen, onClose }: ObsidianImportProps)
             </div>
           ) : (
             <div className="space-y-4">
-              {/* Vault Path Input */}
+              <div>
+                <label className="block text-sm font-medium text-cream-700 mb-2">
+                  扫描模式
+                </label>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setScanMode('directory')}
+                    className={`flex-1 p-3 rounded-lg border text-sm transition-colors ${
+                      scanMode === 'directory'
+                        ? 'border-cream-400 bg-cream-50 text-cream-800'
+                        : 'border-cream-200 text-cream-500 hover:border-cream-300'
+                    }`}
+                  >
+                    <Search className="w-4 h-4 mx-auto mb-1" />
+                    扫描任意目录
+                  </button>
+                  <button
+                    onClick={() => setScanMode('vault')}
+                    className={`flex-1 p-3 rounded-lg border text-sm transition-colors ${
+                      scanMode === 'vault'
+                        ? 'border-cream-400 bg-cream-50 text-cream-800'
+                        : 'border-cream-200 text-cream-500 hover:border-cream-300'
+                    }`}
+                  >
+                    <FolderOpen className="w-4 h-4 mx-auto mb-1" />
+                    Obsidian Vault
+                  </button>
+                </div>
+              </div>
+
               <div>
                 <label className="block text-sm font-medium text-cream-700 mb-1">
-                  Obsidian Vault 路径
+                  {scanMode === 'vault' ? 'Obsidian Vault 路径' : '目录路径'}
                 </label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={vaultPath}
                     onChange={(e) => setVaultPath(e.target.value)}
-                    placeholder="输入 Obsidian Vault 的根目录路径"
+                    placeholder={scanMode === 'vault' ? '输入 Obsidian Vault 的根目录路径' : '输入包含 Markdown 文件的目录路径'}
                     className="flex-1 px-3 py-2 border border-cream-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cream-400"
                   />
                   {isTauri && (
                     <button
-                      onClick={async () => {
-                        const dir = await tauriFs.selectDirectory();
-                        if (dir) setVaultPath(dir);
-                      }}
+                      onClick={handleBrowse}
                       className="px-3 py-2 bg-cream-100 hover:bg-cream-200 text-cream-700 rounded-lg text-sm flex items-center gap-1 transition-colors"
                     >
                       <FolderOpen className="w-4 h-4" />
@@ -213,59 +269,27 @@ export default function ObsidianImport({ isOpen, onClose }: ObsidianImportProps)
                 </div>
               </div>
 
-              {/* Quick Select */}
-              <div className="card-base p-4">
-                <h4 className="text-sm font-medium text-cream-700 mb-3">导入选项</h4>
-                <div className="space-y-2">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectBooks}
-                      onChange={(e) => setSelectBooks(e.target.checked)}
-                      className="w-4 h-4 text-cream-600 rounded border-cream-300"
-                    />
-                    <span className="text-sm text-cream-700">
-                      导入书籍的关键摘录
-                    </span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectConcepts}
-                      onChange={(e) => setSelectConcepts(e.target.checked)}
-                      className="w-4 h-4 text-cream-600 rounded border-cream-300"
-                    />
-                    <span className="text-sm text-cream-700">
-                      导入核心概念的定义
-                    </span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectSources}
-                      onChange={(e) => setSelectSources(e.target.checked)}
-                      className="w-4 h-4 text-cream-600 rounded border-cream-300"
-                    />
-                    <span className="text-sm text-cream-700">
-                      导入来源笔记的要点
-                    </span>
-                  </label>
-                </div>
-              </div>
-
-              {/* Info Box */}
               <div className="bg-cream-50 rounded-lg p-4">
-                <h4 className="text-sm font-medium text-cream-700 mb-2">导入流程说明</h4>
-                <ol className="text-xs text-cream-600 space-y-1 list-decimal list-inside">
-                  <li>扫描 Vault 中的书籍笔记（raw/05-books/）</li>
-                  <li>提取核心概念（wiki/concepts/）</li>
-                  <li>提取来源笔记的关键摘录（wiki/sources/）</li>
-                  <li>将关键摘录转换为知识卡片</li>
-                  <li>在阅读回顾工具中复习巩固</li>
-                </ol>
+                <h4 className="text-sm font-medium text-cream-700 mb-2">
+                  {scanMode === 'vault' ? 'Vault 模式说明' : '目录扫描说明'}
+                </h4>
+                {scanMode === 'vault' ? (
+                  <ol className="text-xs text-cream-600 space-y-1 list-decimal list-inside">
+                    <li>扫描 raw/05-books/ 中的书籍笔记</li>
+                    <li>提取 wiki/concepts/ 中的核心概念</li>
+                    <li>提取 wiki/sources/ 中的来源笔记</li>
+                    <li>将关键摘录转换为知识卡片</li>
+                  </ol>
+                ) : (
+                  <ol className="text-xs text-cream-600 space-y-1 list-decimal list-inside">
+                    <li>递归扫描目录下所有 .md 文件</li>
+                    <li>解析每个文件的 YAML front matter 和内容</li>
+                    <li>提取划线、摘要、知识卡片</li>
+                    <li>预览后确认导入</li>
+                  </ol>
+                )}
               </div>
 
-              {/* Error */}
               {error && (
                 <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex items-start gap-2">
                   <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
@@ -276,13 +300,12 @@ export default function ObsidianImport({ isOpen, onClose }: ObsidianImportProps)
           )}
         </div>
 
-        {/* Footer */}
         {!importSuccess && (
           <div className="flex justify-end gap-3 p-4 border-t border-cream-200">
             <button onClick={handleClose} className="btn-secondary">
               取消
             </button>
-            {scanResult ? (
+            {scanResult && scanResult.books.length > 0 ? (
               <button
                 onClick={handleImport}
                 disabled={isImporting}
@@ -296,14 +319,14 @@ export default function ObsidianImport({ isOpen, onClose }: ObsidianImportProps)
                 ) : (
                   <>
                     <CheckCircle className="w-4 h-4" />
-                    确认导入
+                    确认导入 ({scanResult.books.length} 本)
                   </>
                 )}
               </button>
             ) : (
               <button
                 onClick={handleScan}
-                disabled={isScanning}
+                disabled={isScanning || !vaultPath.trim()}
                 className="btn-primary flex items-center gap-2"
               >
                 {isScanning ? (
@@ -314,7 +337,7 @@ export default function ObsidianImport({ isOpen, onClose }: ObsidianImportProps)
                 ) : (
                   <>
                     <Scan className="w-4 h-4" />
-                    扫描 Vault
+                    扫描目录
                   </>
                 )}
               </button>

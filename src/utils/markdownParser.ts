@@ -10,10 +10,45 @@ interface ParsedData {
   cards: Omit<KnowledgeCard, 'id' | 'created_at' | 'updated_at' | 'mastered'>[];
 }
 
+function parseYamlFrontMatter(yamlStr: string, bookData: any) {
+  const lines = yamlStr.split('\n');
+  let currentKey = '';
+  let currentArray: string[] = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+
+    const colonIndex = trimmed.indexOf(':');
+    if (colonIndex > 0 && !trimmed.startsWith('-')) {
+      if (currentKey && currentArray.length > 0) {
+        bookData[currentKey] = currentArray;
+        currentArray = [];
+      }
+
+      currentKey = trimmed.substring(0, colonIndex).trim();
+      const value = trimmed.substring(colonIndex + 1).trim();
+
+      if (value.startsWith('[') && value.endsWith(']')) {
+        bookData[currentKey] = value.slice(1, -1).split(',').map(v => v.trim().replace(/^['"]|['"]$/g, ''));
+        currentArray = [];
+      } else if (value) {
+        bookData[currentKey] = value.replace(/^['"]|['"]$/g, '');
+        currentArray = [];
+      } else {
+        currentArray = [];
+      }
+    } else if (trimmed.startsWith('-') && currentKey) {
+      currentArray.push(trimmed.substring(1).trim().replace(/^['"]|['"]$/g, ''));
+    }
+  }
+
+  if (currentKey && currentArray.length > 0) {
+    bookData[currentKey] = currentArray;
+  }
+}
+
 export function parseBookMarkdown(content: string): ParsedData {
-  const lines = content.split('\n');
-  let currentSection: 'book' | 'highlights' | 'summaries' | 'cards' | null = null;
-  
   const bookData: any = {
     title: '',
     author: '',
@@ -23,100 +58,103 @@ export function parseBookMarkdown(content: string): ParsedData {
     highlights: [],
     summaries: [],
   };
-  
+
   const highlights: Omit<Highlight, 'id' | 'timestamp'>[] = [];
   const summaries: Omit<Summary, 'id' | 'timestamp'>[] = [];
   const cards: Omit<KnowledgeCard, 'id' | 'created_at' | 'updated_at' | 'mastered'>[] = [];
-  
+
+  let workingContent = content;
+
+  const frontMatterRegex = /^---\n([\s\S]*?)\n---/;
+  const frontMatterMatch = workingContent.match(frontMatterRegex);
+  if (frontMatterMatch) {
+    parseYamlFrontMatter(frontMatterMatch[1], bookData);
+    workingContent = workingContent.substring(frontMatterMatch[0].length);
+  }
+
+  const lines = workingContent.split('\n');
+  let currentSection: 'highlights' | 'summaries' | 'cards' | null = null;
+
   let tempHighlight: any = null;
   let tempSummary: any = null;
-  let tempCard: any = null;
-  let inYamlBlock = false;
-  let yamlContent = '';
   let tempCardType = 'concept';
   let tempCardFront = '';
   let tempCardBack = '';
   let tempCardTags: string[] = [];
-  
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trimEnd();
-    
-    // 检查标题识别
+
     if (line.startsWith('## ')) {
       const header = line.substring(3).trim();
-      if (header.includes('书籍信息') || header.includes('book')) {
-        currentSection = 'book';
-      } else if (header.includes('划线') || header.includes('highlight')) {
+      if (header.includes('划线') || header.toLowerCase().includes('highlight')) {
         currentSection = 'highlights';
-      } else if (header.includes('摘要') || header.includes('summary')) {
+      } else if (header.includes('摘要') || header.toLowerCase().includes('summary')) {
         currentSection = 'summaries';
-      } else if (header.includes('知识卡片') || header.includes('card')) {
+      } else if (header.includes('知识卡片') || header.toLowerCase().includes('card')) {
         currentSection = 'cards';
+      } else {
+        currentSection = null;
       }
       continue;
     }
-    
-    // YAML 块处理
+
     if (line.startsWith('```yaml')) {
-      inYamlBlock = true;
-      yamlContent = '';
+      let yamlContent = '';
+      let j = i + 1;
+      while (j < lines.length && !lines[j].startsWith('```')) {
+        yamlContent += lines[j] + '\n';
+        j++;
+      }
+      parseYamlFrontMatter(yamlContent, bookData);
+      i = j;
       continue;
     }
-    if (line.startsWith('```') && inYamlBlock) {
-      inYamlBlock = false;
-      parseYamlData(yamlContent, bookData);
-      continue;
-    }
-    if (inYamlBlock) {
-      yamlContent += line + '\n';
-      continue;
-    }
-    
-    // 处理划线
+
     if (currentSection === 'highlights') {
       if (line.startsWith('>')) {
-        if (tempHighlight) {
-          highlights.push(tempHighlight);
+        const quoteContent = line.substring(1).trim();
+        if (!quoteContent) continue;
+
+        if (quoteContent.startsWith('—') || quoteContent.startsWith('--') || quoteContent.startsWith('\u2014')) {
+          if (tempHighlight) {
+            tempHighlight.chapter = quoteContent.replace(/^[\u2014\u2013\-]+\s*/, '');
+          }
+        } else {
+          if (tempHighlight) {
+            highlights.push(tempHighlight);
+          }
+          tempHighlight = { content: quoteContent, chapter: '', page: undefined, color: 'yellow' };
         }
-        const content = line.substring(1).trim();
-        if (content) {
-          tempHighlight = { content, chapter: '', page: undefined, color: 'yellow' };
-        }
-      } else if (tempHighlight && line.startsWith('> ')) {
-        const metaLine = line.substring(2).trim();
-        if (metaLine.startsWith('chapter:')) {
-          tempHighlight.chapter = metaLine.substring('chapter:'.length).trim();
-        } else if (metaLine.startsWith('page:')) {
-          const pageStr = metaLine.substring('page:'.length).trim();
-          const pageNum = parseInt(pageStr);
-          tempHighlight.page = isNaN(pageNum) ? undefined : pageNum;
-        } else if (metaLine.startsWith('color:')) {
-          const color = metaLine.substring('color:'.length).trim().split(' ')[0];
-          tempHighlight.color = color;
-        }
+      } else if (line.startsWith('chapter:') && tempHighlight) {
+        tempHighlight.chapter = line.substring('chapter:'.length).trim();
+      } else if (line.startsWith('page:') && tempHighlight) {
+        const pageStr = line.substring('page:'.length).trim();
+        const pageNum = parseInt(pageStr);
+        tempHighlight.page = isNaN(pageNum) ? undefined : pageNum;
+      } else if (line.startsWith('color:') && tempHighlight) {
+        tempHighlight.color = line.substring('color:'.length).trim().split(' ')[0];
       }
       continue;
     }
-    
-    // 处理摘要
+
     if (currentSection === 'summaries') {
       if (line.startsWith('### ')) {
-        if (tempSummary) {
+        if (tempSummary && tempSummary.content) {
           summaries.push(tempSummary);
         }
         const chapter = line.substring(4).trim();
         tempSummary = { content: '', chapter };
       } else if (tempSummary && line.trim() && !line.startsWith('---')) {
-        tempSummary.content = tempSummary.content 
-          ? tempSummary.content + '\n' + line.trim() 
+        tempSummary.content = tempSummary.content
+          ? tempSummary.content + '\n' + line.trim()
           : line.trim();
       }
       continue;
     }
-    
-    // 处理知识卡片
+
     if (currentSection === 'cards') {
-      if (line.startsWith('### 卡片类型：')) {
+      if (line.startsWith('### 卡片类型：') || line.startsWith('### 卡片类型:')) {
         if (tempCardFront) {
           cards.push({
             book_id: '',
@@ -127,18 +165,37 @@ export function parseBookMarkdown(content: string): ParsedData {
             tags: tempCardTags,
           });
         }
-        tempCardType = line.substring('### 卡片类型：'.length).trim().toLowerCase();
+        tempCardType = line.replace(/###\s*卡片类型[：:]\s*/, '').trim().toLowerCase();
         tempCardFront = '';
         tempCardBack = '';
         tempCardTags = [];
-      } else if (line.startsWith('**问题/正面：**')) {
-        tempCardFront = line.substring('**问题/正面：**'.length).trim();
-      } else if (line.startsWith('**答案/背面：**')) {
-        // 收集答案内容，直到遇到标签或结束
+      } else if (
+        line.startsWith('**正面：**') ||
+        line.startsWith('**正面:**') ||
+        line.startsWith('**问题/正面：**') ||
+        line.startsWith('**问题/正面:**')
+      ) {
+        const prefix = line.match(/\*\*[^*]+\*\*\s*/)?.[0] || '';
+        tempCardFront = line.substring(prefix.length).trim();
+      } else if (
+        line.startsWith('**背面：**') ||
+        line.startsWith('**背面:**') ||
+        line.startsWith('**答案/背面：**') ||
+        line.startsWith('**答案/背面:**')
+      ) {
+        const prefix = line.match(/\*\*[^*]+\*\*\s*/)?.[0] || '';
+        const firstLine = line.substring(prefix.length).trim();
+        tempCardBack = firstLine;
         let j = i + 1;
         while (j < lines.length) {
           const nextLine = lines[j].trim();
-          if (nextLine.startsWith('**标签：**') || nextLine.startsWith('###') || nextLine.startsWith('---')) {
+          if (
+            nextLine.startsWith('**标签') ||
+            nextLine.startsWith('###') ||
+            nextLine.startsWith('---') ||
+            nextLine.startsWith('**正面') ||
+            nextLine.startsWith('**问题')
+          ) {
             break;
           }
           if (nextLine) {
@@ -146,23 +203,20 @@ export function parseBookMarkdown(content: string): ParsedData {
           }
           j++;
         }
-      } else if (line.startsWith('**标签：**')) {
-        const tagStr = line.substring('**标签：**'.length).trim();
-        tempCardTags = tagStr.split(',').map(t => t.trim()).filter(Boolean);
+      } else if (line.startsWith('**标签：**') || line.startsWith('**标签:**')) {
+        const tagStr = line.replace(/\*\*标签[：:]\*\*\s*/, '').trim();
+        tempCardTags = tagStr.split(/[,，]/).map(t => t.trim()).filter(Boolean);
       }
       continue;
     }
   }
-  
-  // 添加最后一个高亮
+
   if (tempHighlight) {
     highlights.push(tempHighlight);
   }
-  // 添加最后一个摘要
-  if (tempSummary) {
+  if (tempSummary && tempSummary.content) {
     summaries.push(tempSummary);
   }
-  // 添加最后一个卡片
   if (tempCardFront) {
     cards.push({
       book_id: '',
@@ -173,7 +227,7 @@ export function parseBookMarkdown(content: string): ParsedData {
       tags: tempCardTags,
     });
   }
-  
+
   return {
     book: bookData,
     highlights,
@@ -182,95 +236,57 @@ export function parseBookMarkdown(content: string): ParsedData {
   };
 }
 
-function parseYamlData(yamlContent: string, bookData: any) {
-  const lines = yamlContent.split('\n');
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    
-    const colonIndex = trimmed.indexOf(':');
-    if (colonIndex > 0) {
-      const key = trimmed.substring(0, colonIndex).trim();
-      const value = trimmed.substring(colonIndex + 1).trim();
-      
-      if (key === 'title') {
-        bookData.title = value;
-      } else if (key === 'author') {
-        bookData.author = value;
-      } else if (key === 'description') {
-        bookData.description = value;
-      } else if (key === 'reading_status') {
-        bookData.reading_status = value || 'to-read';
-      }
-    } else if (trimmed.startsWith('-')) {
-      bookData.tags.push(trimmed.substring(1).trim());
-    }
-  }
-}
-
 export function generateBookMarkdown(book: Book, highlights: Highlight[], summaries: Summary[], cards: KnowledgeCard[]): string {
-  let markdown = `# ${book.title}\n\n`;
-  
-  markdown += `## 📖 书籍信息\n\n`;
-  markdown += `\`\`\`yaml\n`;
-  markdown += `title: ${book.title}\n`;
-  markdown += `author: ${book.author}\n`;
+  let markdown = `---
+title: ${book.title}
+author: ${book.author}`;
   if (book.description) {
-    markdown += `description: ${book.description}\n`;
+    markdown += `\ndescription: ${book.description}`;
   }
-  markdown += `reading_status: ${book.reading_status}\n`;
+  markdown += `\nreading_status: ${book.reading_status}`;
   if (book.tags.length > 0) {
-    markdown += `tags:\n`;
+    markdown += `\ntags:`;
     for (const tag of book.tags) {
-      markdown += `  - ${tag}\n`;
+      markdown += `\n  - ${tag}`;
     }
   }
-  markdown += `\`\`\`\n\n`;
-  
-  markdown += `---\n\n`;
-  
+  markdown += `\n---\n\n`;
+
   if (highlights.length > 0) {
-    markdown += `## ✍️ 划线\n\n`;
+    markdown += `## 划线\n\n`;
     for (const highlight of highlights) {
-      markdown += `### 划线\n`;
       markdown += `> ${highlight.content}\n`;
       if (highlight.chapter) {
-        markdown += `> chapter: ${highlight.chapter}\n`;
-      }
-      if (highlight.page) {
-        markdown += `> page: ${highlight.page}\n`;
-      }
-      if (highlight.color) {
-        markdown += `> color: ${highlight.color}\n`;
+        markdown += `> — ${highlight.chapter}\n`;
       }
       markdown += `\n`;
     }
     markdown += `---\n\n`;
   }
-  
+
   if (summaries.length > 0) {
-    markdown += `## 📝 摘要\n\n`;
+    markdown += `## 摘要\n\n`;
     for (const summary of summaries) {
       if (summary.chapter) {
-        markdown += `### ${summary.chapter}\n`;
+        markdown += `### ${summary.chapter}\n\n`;
       }
       markdown += `${summary.content}\n\n`;
     }
     markdown += `---\n\n`;
   }
-  
+
   if (cards.length > 0) {
-    markdown += `## 🃏 知识卡片\n\n`;
+    markdown += `## 知识卡片\n\n`;
     for (const card of cards) {
-      markdown += `### 卡片类型：${card.card_type}\n`;
-      markdown += `**问题/正面：** ${card.front}\n\n`;
-      markdown += `**答案/背面：**\n${card.back}\n\n`;
+      markdown += `### 卡片类型：${card.card_type}\n\n`;
+      markdown += `**正面：** ${card.front}\n\n`;
+      markdown += `**背面：** ${card.back}\n\n`;
       if (card.tags.length > 0) {
-        markdown += `**标签：** ${card.tags.join(', ')}\n`;
+        markdown += `**标签：** ${card.tags.join(', ')}\n\n`;
       }
-      markdown += `\n---\n\n`;
+      markdown += `---\n\n`;
     }
   }
-  
+
   return markdown;
 }
