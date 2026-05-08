@@ -49,3 +49,160 @@ body {
     transform: rotateY(180deg);
   }
 }
+
+.float-card-container {
+  background: rgba(255, 255, 255, 0.97);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  transition: opacity 0.3s, transform 0.3s;
+  user-select: none;
+}
+
+.float-card-container.float-hiding {
+  opacity: 0;
+  transform: translateY(10px) scale(0.95);
+}
+
+.float-card-drag-region {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: #e8ddd0;
+  cursor: grab;
+  -webkit-app-region: drag;
+}
+
+.float-card-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: #7c6f5f;
+  letter-spacing: 0.5px;
+}
+
+.float-card-actions {
+  display: flex;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+}
+
+.float-action-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  color: #7c6f5f;
+  padding: 2px 6px;
+  border-radius: 4px;
+  transition: background 0.15s;
+}
+
+.float-action-btn:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.float-close {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  color: #7c6f5f;
+  padding: 2px 6px;
+  border-radius: 4px;
+  transition: background 0.15s;
+}
+
+.float-close:hover {
+  background: rgba(220, 60, 60, 0.15);
+  color: #c44;
+}
+
+.float-card-body {
+  padding: 14px 16px;
+  cursor: pointer;
+  perspective: 800px;
+  min-height: 120px;
+}
+
+.float-card-flipper {
+  position: relative;
+  transition: transform 0.4s;
+  transform-style: preserve-3d;
+}
+
+.float-card-flipper.flipped {
+  transform: rotateY(180deg);
+}
+
+.float-card-front,
+.float-card-back {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.float-card-back {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  transform: rotateY(180deg);
+}
+
+.float-card-source {
+  font-size: 11px;
+  color: #9a8b78;
+  margin: 0 0 8px 0;
+  padding: 2px 8px;
+  background: #f5f0e8;
+  border-radius: 4px;
+  display: inline-block;
+}
+
+.float-card-text {
+  font-size: 14px;
+  line-height: 1.6;
+  color: #3d3529;
+  margin: 0;
+  white-space: pre-line;
+}
+
+.float-card-hint {
+  font-size: 11px;
+  color: #b8a99a;
+  margin: 10px 0 0 0;
+  text-align: center;
+}
+
+.float-card-bottom {
+  margin-top: 10px;
+  text-align: right;
+}
+
+.float-mastered-btn {
+  background: #e8f5e9;
+  border: none;
+  cursor: pointer;
+  font-size: 12px;
+  color: #4caf50;
+  padding: 4px 12px;
+  border-radius: 6px;
+  transition: background 0.15s;
+}
+
+.float-mastered-btn:hover {
+  background: #c8e6c9;
+}
+
+.float-card-empty {
+  padding: 20px;
+  text-align: center;
+  color: #9a8b78;
+  position: relative;
+}
+
+.float-card-empty p {
+  margin: 0;
+  font-size: 13px;
+}

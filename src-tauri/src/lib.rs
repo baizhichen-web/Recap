@@ -1,7 +1,13 @@
 use std::path::PathBuf;
 use std::fs::{self, File};
 use std::io::{Read, Write};
+use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    Manager, WebviewWindowBuilder,
+};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Book {
@@ -477,10 +483,228 @@ async fn update_settings(settings: AppSettings) -> Result<AppSettings, String> {
     Ok(settings)
 }
 
+#[tauri::command]
+async fn show_float_card(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("float") {
+        window.show().map_err(|e| format!("显示窗口失败: {}", e))?;
+        window.set_always_on_top(true).map_err(|e| format!("置顶失败: {}", e))?;
+        window.emit("float-show", {}).map_err(|e| format!("发送事件失败: {}", e))?;
+    } else {
+        let _window = WebviewWindowBuilder::new(
+            &app,
+            "float",
+            tauri::WebviewUrl::App("float.html".into()),
+        )
+        .title("Recap Card")
+        .inner_size(320.0, 200.0)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .build()
+        .map_err(|e| format!("创建浮动窗口失败: {}", e))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn hide_float_card(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("float") {
+        window.emit("float-hide", {}).map_err(|e| format!("发送事件失败: {}", e))?;
+        window.hide().map_err(|e| format!("隐藏窗口失败: {}", e))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn float_next_card(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("float") {
+        window.emit("float-next", {}).map_err(|e| format!("发送事件失败: {}", e))?;
+    }
+    Ok(())
+}
+
+struct HttpPort(Mutex<u16>);
+
+fn start_http_server(app: tauri::AppHandle) {
+    let port = 17321;
+    
+    let addr = format!("127.0.0.1:{}", port);
+    let server = tiny_http::Server::http(&addr).unwrap();
+    
+    *app.state::<HttpPort>().0.lock().unwrap() = port;
+    
+    println!("[Recap] HTTP API 启动在 http://{}", addr);
+    
+    std::thread::spawn(move || {
+        for request in server.incoming_requests() {
+            let url = request.url().to_string();
+            let method = request.method().clone();
+            
+            let response_body = match (method, url.as_str()) {
+                (tiny_http::Method::Post, "/show") => {
+                    let _ = app.emit("float-external-show", ());
+                    if let Some(window) = app.get_webview_window("float") {
+                        let _ = window.show();
+                        let _ = window.set_always_on_top(true);
+                        let _ = window.emit("float-show", ());
+                    } else {
+                        let _ = WebviewWindowBuilder::new(
+                            &app,
+                            "float",
+                            tauri::WebviewUrl::App("float.html".into()),
+                        )
+                        .title("Recap Card")
+                        .inner_size(320.0, 200.0)
+                        .decorations(false)
+                        .always_on_top(true)
+                        .skip_taskbar(true)
+                        .resizable(false)
+                        .build();
+                    }
+                    r#"{"ok":true,"action":"show"}"#.to_string()
+                }
+                (tiny_http::Method::Post, "/hide") => {
+                    if let Some(window) = app.get_webview_window("float") {
+                        let _ = window.emit("float-hide", ());
+                        let _ = window.hide();
+                    }
+                    r#"{"ok":true,"action":"hide"}"#.to_string()
+                }
+                (tiny_http::Method::Post, "/next") => {
+                    if let Some(window) = app.get_webview_window("float") {
+                        let _ = window.emit("float-next", ());
+                    }
+                    r#"{"ok":true,"action":"next"}"#.to_string()
+                }
+                (tiny_http::Method::Get, "/status") => {
+                    let visible = app.get_webview_window("float")
+                        .map(|w| w.is_visible().unwrap_or(false))
+                        .unwrap_or(false);
+                    let data = load_data().unwrap_or_default();
+                    serde_json::json!({
+                        "ok": true,
+                        "float_visible": visible,
+                        "total_cards": data.cards.len(),
+                        "total_books": data.books.len(),
+                    }).to_string()
+                }
+                (tiny_http::Method::Get, "/card") => {
+                    let data = load_data().unwrap_or_default();
+                    let unmastered: Vec<_> = data.cards.iter().filter(|c| !c.mastered).collect();
+                    if unmastered.is_empty() {
+                        serde_json::json!({"ok": false, "error": "no cards"}).to_string()
+                    } else {
+                        use rand::seq::SliceRandom;
+                        let mut rng = rand::thread_rng();
+                        if let Some(card) = unmastered.choose(&mut rng) {
+                            serde_json::json!({
+                                "ok": true,
+                                "card": {
+                                    "front": card.front,
+                                    "back": card.back,
+                                    "book_title": card.book_title,
+                                    "card_type": card.card_type,
+                                }
+                            }).to_string()
+                        } else {
+                            serde_json::json!({"ok": false, "error": "no cards"}).to_string()
+                        }
+                    }
+                }
+                _ => {
+                    serde_json::json!({
+                        "ok": false,
+                        "error": "unknown endpoint",
+                        "endpoints": ["/show", "/hide", "/next", "/status", "/card"]
+                    }).to_string()
+                }
+            };
+            
+            let content_type = tiny_http::Header {
+                field: "Content-Type".parse().unwrap(),
+                value: "application/json".parse().unwrap(),
+            };
+            let access_control = tiny_http::Header {
+                field: "Access-Control-Allow-Origin".parse().unwrap(),
+                value: "*".parse().unwrap(),
+            };
+            
+            let response = tiny_http::Response::from_string(&response_body)
+                .with_header(content_type)
+                .with_header(access_control)
+                .with_status_code(200);
+            
+            let _ = request.respond(response);
+        }
+    });
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .manage(HttpPort(Mutex::new(0u16)))
+        .setup(|app| {
+            let show_item = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+            let float_item = MenuItem::with_id(app, "float", "弹出卡片", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+            
+            let menu = Menu::with_items(app, &[&show_item, &float_item, &quit_item])?;
+            
+            let _tray = TrayIconBuilder::new()
+                .menu(&menu)
+                .tooltip("Recap - 阅读回顾")
+                .on_menu_event(move |app, event| {
+                    match event.id.as_ref() {
+                        "show" => {
+                            if let Some(window) = app.get_webview_window("main") {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
+                        }
+                        "float" => {
+                            if let Some(window) = app.get_webview_window("float") {
+                                let _ = window.show();
+                                let _ = window.set_always_on_top(true);
+                                let _ = window.emit("float-show", ());
+                            } else {
+                                let app_handle = app.clone();
+                                let _ = WebviewWindowBuilder::new(
+                                    &app_handle,
+                                    "float",
+                                    tauri::WebviewUrl::App("float.html".into()),
+                                )
+                                .title("Recap Card")
+                                .inner_size(320.0, 200.0)
+                                .decorations(false)
+                                .always_on_top(true)
+                                .skip_taskbar(true)
+                                .resizable(false)
+                                .build();
+                            }
+                        }
+                        "quit" => {
+                            app.exit(0);
+                        }
+                        _ => {}
+                    }
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let tauri::tray::TrayIconEvent::Click { .. } = event {
+                        let app = tray.app_handle();
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    }
+                })
+                .build(app)?;
+            
+            start_http_server(app.handle().clone());
+            
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_books,
             add_book,
@@ -501,6 +725,9 @@ pub fn run() {
             scan_directory,
             get_settings,
             update_settings,
+            show_float_card,
+            hide_float_card,
+            float_next_card,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
