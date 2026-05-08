@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { X, FolderOpen, Scan, CheckCircle, AlertCircle, BookOpen, Layers, Sparkles } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { importFromObsidian, type ScanResult } from '@/utils/obsidianScanner';
+import { tauriFs, isTauri } from '@/utils/api';
 import type { Book, KnowledgeCard } from '@/types';
 
 interface ObsidianImportProps {
@@ -189,16 +190,27 @@ export default function ObsidianImport({ isOpen, onClose }: ObsidianImportProps)
                 <label className="block text-sm font-medium text-cream-700 mb-1">
                   Obsidian Vault 路径
                 </label>
-                <input
-                  type="text"
-                  value={vaultPath}
-                  onChange={(e) => setVaultPath(e.target.value)}
-                  placeholder="输入 Obsidian Vault 的根目录路径"
-                  className="w-full px-3 py-2 border border-cream-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cream-400"
-                />
-                <p className="text-xs text-cream-500 mt-1">
-                  默认路径：{vaultPath}
-                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={vaultPath}
+                    onChange={(e) => setVaultPath(e.target.value)}
+                    placeholder="输入 Obsidian Vault 的根目录路径"
+                    className="flex-1 px-3 py-2 border border-cream-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cream-400"
+                  />
+                  {isTauri && (
+                    <button
+                      onClick={async () => {
+                        const dir = await tauriFs.selectDirectory();
+                        if (dir) setVaultPath(dir);
+                      }}
+                      className="px-3 py-2 bg-cream-100 hover:bg-cream-200 text-cream-700 rounded-lg text-sm flex items-center gap-1 transition-colors"
+                    >
+                      <FolderOpen className="w-4 h-4" />
+                      浏览
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Quick Select */}

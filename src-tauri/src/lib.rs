@@ -342,6 +342,63 @@ async fn select_directory(app: tauri::AppHandle) -> Result<Option<String>, Strin
 }
 
 #[tauri::command]
+async fn pick_file(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let file = app.dialog().file()
+        .add_filter("Markdown & Text", &["md", "txt"])
+        .blocking_pick_file();
+    Ok(file.map(|p| p.to_string()))
+}
+
+#[tauri::command]
+async fn read_text_file(path: String) -> Result<String, String> {
+    let file_path = PathBuf::from(&path);
+    if !file_path.exists() {
+        return Err(format!("文件不存在: {}", path));
+    }
+    let mut file = File::open(&file_path).map_err(|e| format!("打开文件失败: {}", e))?;
+    let mut content = String::new();
+    file.read_to_string(&mut content).map_err(|e| format!("读取文件失败: {}", e))?;
+    Ok(content)
+}
+
+#[tauri::command]
+async fn list_markdown_files(path: String) -> Result<Vec<String>, String> {
+    let dir_path = PathBuf::from(&path);
+    if !dir_path.exists() || !dir_path.is_dir() {
+        return Err(format!("目录不存在: {}", path));
+    }
+    let mut files = Vec::new();
+    fn walk_dir(dir: &PathBuf, files: &mut Vec<String>) -> Result<(), String> {
+        let entries = fs::read_dir(dir).map_err(|e| format!("读取目录失败: {}", e))?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk_dir(&path, files)?;
+            } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+                if ext == "md" || ext == "txt" {
+                    files.push(path.to_string_lossy().to_string());
+                }
+            }
+        }
+        Ok(())
+    }
+    walk_dir(&dir_path, &mut files)?;
+    Ok(files)
+}
+
+#[tauri::command]
+async fn save_text_file(path: String, content: String) -> Result<(), String> {
+    let file_path = PathBuf::from(&path);
+    if let Some(parent) = file_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {}", e))?;
+    }
+    let mut file = File::create(&file_path).map_err(|e| format!("创建文件失败: {}", e))?;
+    file.write_all(content.as_bytes()).map_err(|e| format!("写入文件失败: {}", e))?;
+    Ok(())
+}
+
+#[tauri::command]
 async fn scan_directory(path: String) -> Result<Vec<Book>, String> {
     let dir_path = PathBuf::from(&path);
     
@@ -402,6 +459,7 @@ async fn update_settings(settings: AppSettings) -> Result<AppSettings, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
             get_books,
             add_book,
@@ -414,6 +472,10 @@ pub fn run() {
             mark_card_mastered,
             delete_card,
             select_directory,
+            pick_file,
+            read_text_file,
+            list_markdown_files,
+            save_text_file,
             scan_directory,
             get_settings,
             update_settings,

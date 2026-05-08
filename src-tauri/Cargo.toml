@@ -21,6 +21,7 @@ chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1.0", features = ["v4", "serde"] }
 rand = "0.8"
 tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
 dirs = "5.0"
 
 [profile.release]

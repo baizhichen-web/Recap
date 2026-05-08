@@ -14,7 +14,7 @@ import {
   type ObsidianSource,
   type ObsidianConcept
 } from './obsidianParser';
-import { api } from './api';
+import { api, tauriFs, isTauri } from './api';
 import type { Book, KnowledgeCard, Highlight, Summary } from '@/types';
 
 export interface ScanResult {
@@ -224,12 +224,10 @@ export class ObsidianVaultScanner {
   }
   
   private async listMarkdownFiles(directory: string): Promise<string[]> {
-    const response = await fetch(`/api/list-files?path=${encodeURIComponent(directory)}`);
-    if (!response.ok) {
-      throw new Error(`无法访问目录: ${directory}`);
+    if (isTauri) {
+      return tauriFs.listMarkdownFiles(directory);
     }
-    const files = await response.json();
-    return files.filter((f: string) => f.endsWith('.md'));
+    return [];
   }
   
   private async readFile(filePath: string): Promise<string> {
@@ -237,14 +235,13 @@ export class ObsidianVaultScanner {
       return this.fileContents.get(filePath)!;
     }
     
-    const response = await fetch(`/api/read-file?path=${encodeURIComponent(filePath)}`);
-    if (!response.ok) {
-      throw new Error(`无法读取文件: ${filePath}`);
+    if (isTauri) {
+      const content = await tauriFs.readTextFile(filePath);
+      this.fileContents.set(filePath, content);
+      return content;
     }
     
-    const content = await response.text();
-    this.fileContents.set(filePath, content);
-    return content;
+    throw new Error('Tauri 不可用，无法读取文件');
   }
   
   getVault(): ObsidianVault {

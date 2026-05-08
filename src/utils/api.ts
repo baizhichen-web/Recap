@@ -54,6 +54,14 @@ const createTauriApi = async () => {
       fs: {
         selectDirectory: async (): Promise<string | null> => 
           invoke<string | null>('select_directory'),
+        pickFile: async (): Promise<string | null> =>
+          invoke<string | null>('pick_file'),
+        readTextFile: async (path: string): Promise<string> =>
+          invoke<string>('read_text_file', { path }),
+        listMarkdownFiles: async (path: string): Promise<string[]> =>
+          invoke<string[]>('list_markdown_files', { path }),
+        saveTextFile: async (path: string, content: string): Promise<void> =>
+          invoke<void>('save_text_file', { path, content }),
         scanDirectory: async (path: string): Promise<Book[]> => 
           invoke<Book[]>('scan_directory', { path }),
       },
@@ -84,6 +92,36 @@ export const getApi = async () => {
   
   apiInstance = mockApi;
   return apiInstance;
+};
+
+export const isTauri = isTauriAvailable;
+
+export const tauriFs = {
+  selectDirectory: async (): Promise<string | null> => {
+    if (!isTauriAvailable) return null;
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<string | null>('select_directory');
+  },
+  pickFile: async (): Promise<string | null> => {
+    if (!isTauriAvailable) return null;
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<string | null>('pick_file');
+  },
+  readTextFile: async (path: string): Promise<string> => {
+    if (!isTauriAvailable) throw new Error('Tauri 不可用');
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<string>('read_text_file', { path });
+  },
+  listMarkdownFiles: async (path: string): Promise<string[]> => {
+    if (!isTauriAvailable) throw new Error('Tauri 不可用');
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<string[]>('list_markdown_files', { path });
+  },
+  saveTextFile: async (path: string, content: string): Promise<void> => {
+    if (!isTauriAvailable) throw new Error('Tauri 不可用');
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<void>('save_text_file', { path, content });
+  },
 };
 
 export const api = mockApi;
