@@ -1,9 +1,9 @@
 import type { Book, KnowledgeCard, AppSettings, Highlight, Summary } from '@/types';
 
 const STORAGE_KEYS = {
-  BOOKS: 'reading-reviewer-books',
-  CARDS: 'reading-reviewer-cards',
-  SETTINGS: 'reading-reviewer-settings',
+  BOOKS: 'recap-books',
+  CARDS: 'recap-cards',
+  SETTINGS: 'recap-settings',
 };
 
 const generateId = () => crypto.randomUUID();

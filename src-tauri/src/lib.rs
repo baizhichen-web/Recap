@@ -63,7 +63,7 @@ impl Default for AppData {
 
 fn get_data_dir() -> Result<PathBuf, String> {
     let mut data_dir = dirs::home_dir().ok_or_else(|| "无法找到用户目录".to_string())?;
-    data_dir.push(".reading-reviewer");
+    data_dir.push(".recap");
     
     if !data_dir.exists() {
         fs::create_dir_all(&data_dir).map_err(|e| format!("创建数据目录失败: {}", e))?;

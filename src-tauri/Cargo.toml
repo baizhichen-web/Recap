@@ -1,7 +1,7 @@
 [package]
-name = "reading-reviewer"
+name = "recap"
 version = "1.0.0"
-description = "阅读回顾工具 - 碎片时间知识卡片生成器"
+description = "Recap - Your reading, revisited. Obsidian 驱动的阅读回顾与知识卡片工具"
 authors = ["白纸上"]
 edition = "2021"
 
