@@ -1,0 +1,23 @@
+[build]
+frontendDist = "../dist"
+devUrl = "http://localhost:5173"
+beforeDevCommand = "npm run dev"
+beforeBuildCommand = "npm run build"
+
+[productName]
+value = "reading-reviewer"
+
+[version]
+value = "1.0.0"
+
+[identifier]
+value = "com.reading-reviewer.app"
+
+[app.windows]
+title = "Reading Reviewer"
+width = 360
+height = 520
+
+[bundle]
+active = true
+icon = ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"]

@@ -1,0 +1,423 @@
+use std::path::PathBuf;
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct Book {
+    pub id: String,
+    pub title: String,
+    pub author: String,
+    pub cover_image: Option<String>,
+    pub description: Option<String>,
+    pub tags: Vec<String>,
+    pub reading_status: String,
+    pub notes: Option<String>,
+    pub file_path: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct KnowledgeCard {
+    pub id: String,
+    pub book_id: String,
+    pub book_title: Option<String>,
+    pub card_type: String,
+    pub front: String,
+    pub back: String,
+    pub reflection: Option<String>,
+    pub tags: Vec<String>,
+    pub mastered: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct AppData {
+    pub books: Vec<Book>,
+    pub cards: Vec<KnowledgeCard>,
+    pub settings: AppSettings,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct AppSettings {
+    pub books_directory: Option<String>,
+    pub knowledge_base_directory: Option<String>,
+    pub auto_save: bool,
+}
+
+impl Default for AppData {
+    fn default() -> Self {
+        Self {
+            books: vec![],
+            cards: vec![],
+            settings: AppSettings {
+                books_directory: None,
+                knowledge_base_directory: None,
+                auto_save: true,
+            }
+        }
+    }
+}
+
+fn get_data_dir() -> Result<PathBuf, String> {
+    let mut data_dir = dirs::home_dir().ok_or_else(|| "无法找到用户目录".to_string())?;
+    data_dir.push(".reading-reviewer");
+    
+    if !data_dir.exists() {
+        fs::create_dir_all(&data_dir).map_err(|e| format!("创建数据目录失败: {}", e))?;
+    }
+    
+    Ok(data_dir)
+}
+
+fn load_data() -> Result<AppData, String> {
+    let data_dir = get_data_dir()?;
+    let data_file = data_dir.join("data.json");
+    
+    if data_file.exists() {
+        let mut file = File::open(&data_file).map_err(|e| format!("打开数据文件失败: {}", e))?;
+        let mut content = String::new();
+        file.read_to_string(&mut content).map_err(|e| format!("读取数据文件失败: {}", e))?;
+        let data: AppData = serde_json::from_str(&content).map_err(|e| format!("解析数据文件失败: {}", e))?;
+        Ok(data)
+    } else {
+        let mut sample_data = AppData::default();
+        
+        let sample_books = vec![
+            Book {
+                id: "1".to_string(),
+                title: "设计心理学".to_string(),
+                author: "唐纳德·诺曼".to_string(),
+                cover_image: None,
+                description: Some("探讨日常生活中的设计问题，揭示认知心理学在设计中的应用".to_string()),
+                tags: vec!["设计".to_string(), "用户体验".to_string(), "心理学".to_string()],
+                reading_status: "completed".to_string(),
+                notes: None,
+                file_path: None,
+                created_at: "2026-01-15T10:00:00.000Z".to_string(),
+                updated_at: "2026-01-15T10:00:00.000Z".to_string(),
+            },
+            Book {
+                id: "2".to_string(),
+                title: "思考，快与慢".to_string(),
+                author: "丹尼尔·卡尼曼".to_string(),
+                cover_image: None,
+                description: Some("诺贝尔经济学奖得主揭示人类思维的两套系统".to_string()),
+                tags: vec!["心理学".to_string(), "认知科学".to_string(), "决策".to_string()],
+                reading_status: "reading".to_string(),
+                notes: None,
+                file_path: None,
+                created_at: "2026-02-20T10:00:00.000Z".to_string(),
+                updated_at: "2026-02-20T10:00:00.000Z".to_string(),
+            },
+        ];
+        
+        let sample_cards = vec![
+            KnowledgeCard {
+                id: "1".to_string(),
+                book_id: "1".to_string(),
+                book_title: Some("设计心理学".to_string()),
+                card_type: "flashcard".to_string(),
+                front: "什么是「示能」(Affordance)?".to_string(),
+                back: "示能是指物品的属性与使用者能力之间的关系。一个好的设计应该让用户一眼就能看出如何使用它，而不需要说明书。".to_string(),
+                reflection: None,
+                tags: vec!["设计心理学".to_string(), "核心概念".to_string()],
+                mastered: false,
+                created_at: "2026-01-16T10:00:00.000Z".to_string(),
+                updated_at: "2026-01-16T10:00:00.000Z".to_string(),
+            },
+            KnowledgeCard {
+                id: "2".to_string(),
+                book_id: "1".to_string(),
+                book_title: Some("设计心理学".to_string()),
+                card_type: "flashcard".to_string(),
+                front: "什么是「映射」(Mapping)？".to_string(),
+                back: "映射是指控制与效果之间的关系。好的映射应该自然、直观，让用户能够轻松理解控制操作会产生什么效果。".to_string(),
+                reflection: None,
+                tags: vec!["设计心理学".to_string(), "核心概念".to_string()],
+                mastered: false,
+                created_at: "2026-01-17T10:00:00.000Z".to_string(),
+                updated_at: "2026-01-17T10:00:00.000Z".to_string(),
+            },
+            KnowledgeCard {
+                id: "3".to_string(),
+                book_id: "2".to_string(),
+                book_title: Some("思考，快与慢".to_string()),
+                card_type: "flashcard".to_string(),
+                front: "系统1和系统2分别是什么？".to_string(),
+                back: "系统1是快速、自动、无意识的思维模式；系统2是缓慢、刻意、有意识的思维模式。大多数情况下我们依赖系统1，但重要决策需要系统2的参与。".to_string(),
+                reflection: None,
+                tags: vec!["认知科学".to_string(), "核心概念".to_string()],
+                mastered: false,
+                created_at: "2026-02-21T10:00:00.000Z".to_string(),
+                updated_at: "2026-02-21T10:00:00.000Z".to_string(),
+            },
+        ];
+        
+        sample_data.books = sample_books;
+        sample_data.cards = sample_cards;
+        
+        save_data(&sample_data)?;
+        Ok(sample_data)
+    }
+}
+
+fn save_data(data: &AppData) -> Result<(), String> {
+    let data_dir = get_data_dir()?;
+    let data_file = data_dir.join("data.json");
+    
+    let content = serde_json::to_string_pretty(data).map_err(|e| format!("序列化数据失败: {}", e))?;
+    
+    let mut file = File::create(&data_file).map_err(|e| format!("创建数据文件失败: {}", e))?;
+    file.write_all(content.as_bytes()).map_err(|e| format!("写入数据文件失败: {}", e))?;
+    
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_books() -> Result<Vec<Book>, String> {
+    let data = load_data()?;
+    Ok(data.books)
+}
+
+#[tauri::command]
+async fn add_book(book: Book) -> Result<Book, String> {
+    let mut data = load_data()?;
+    
+    let new_book = Book {
+        id: uuid::Uuid::new_v4().to_string(),
+        created_at: chrono::Utc::now().to_rfc3339(),
+        updated_at: chrono::Utc::now().to_rfc3339(),
+        ..book
+    };
+    
+    data.books.push(new_book.clone());
+    save_data(&data)?;
+    
+    Ok(new_book)
+}
+
+#[tauri::command]
+async fn update_book(book_id: String, updates: Book) -> Result<Book, String> {
+    let mut data = load_data()?;
+    
+    let index = data.books.iter().position(|b| b.id == book_id)
+        .ok_or_else(|| "书籍不存在".to_string())?;
+    
+    let updated_book = Book {
+        id: book_id.clone(),
+        updated_at: chrono::Utc::now().to_rfc3339(),
+        ..updates
+    };
+    
+    data.books[index] = updated_book.clone();
+    save_data(&data)?;
+    
+    Ok(updated_book)
+}
+
+#[tauri::command]
+async fn delete_book(book_id: String) -> Result<bool, String> {
+    let mut data = load_data()?;
+    
+    let initial_len = data.books.len();
+    data.books.retain(|b| b.id != book_id);
+    data.cards.retain(|c| c.book_id != book_id);
+    
+    if data.books.len() != initial_len {
+        save_data(&data)?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+async fn get_cards() -> Result<Vec<KnowledgeCard>, String> {
+    let data = load_data()?;
+    Ok(data.cards)
+}
+
+#[tauri::command]
+async fn get_random_card() -> Result<Option<KnowledgeCard>, String> {
+    let mut data = load_data()?;
+    
+    if data.cards.is_empty() {
+        return Ok(None);
+    }
+    
+    use rand::seq::SliceRandom;
+    let mut rng = rand::thread_rng();
+    let card = data.cards.choose_mut(&mut rng).ok_or_else(|| "无法选择卡片".to_string())?;
+    
+    let book_title = data.books.iter()
+        .find(|b| b.id == card.book_id)
+        .map(|b| b.title.clone());
+    
+    let mut result = card.clone();
+    result.book_title = book_title;
+    
+    Ok(Some(result))
+}
+
+#[tauri::command]
+async fn add_card(card: KnowledgeCard) -> Result<KnowledgeCard, String> {
+    let mut data = load_data()?;
+    
+    let book_title = data.books.iter()
+        .find(|b| b.id == card.book_id)
+        .map(|b| b.title.clone());
+    
+    let new_card = KnowledgeCard {
+        id: uuid::Uuid::new_v4().to_string(),
+        book_title,
+        created_at: chrono::Utc::now().to_rfc3339(),
+        updated_at: chrono::Utc::now().to_rfc3339(),
+        ..card
+    };
+    
+    data.cards.push(new_card.clone());
+    save_data(&data)?;
+    
+    Ok(new_card)
+}
+
+#[tauri::command]
+async fn update_card(card_id: String, updates: KnowledgeCard) -> Result<KnowledgeCard, String> {
+    let mut data = load_data()?;
+    
+    let index = data.cards.iter().position(|c| c.id == card_id)
+        .ok_or_else(|| "卡片不存在".to_string())?;
+    
+    let updated_card = KnowledgeCard {
+        id: card_id.clone(),
+        updated_at: chrono::Utc::now().to_rfc3339(),
+        ..updates
+    };
+    
+    data.cards[index] = updated_card.clone();
+    save_data(&data)?;
+    
+    Ok(updated_card)
+}
+
+#[tauri::command]
+async fn mark_card_mastered(card_id: String) -> Result<KnowledgeCard, String> {
+    let mut data = load_data()?;
+    
+    let index = data.cards.iter().position(|c| c.id == card_id)
+        .ok_or_else(|| "卡片不存在".to_string())?;
+    
+    data.cards[index].mastered = true;
+    data.cards[index].updated_at = chrono::Utc::now().to_rfc3339();
+    
+    let result = data.cards[index].clone();
+    save_data(&data)?;
+    
+    Ok(result)
+}
+
+#[tauri::command]
+async fn delete_card(card_id: String) -> Result<bool, String> {
+    let mut data = load_data()?;
+    
+    let initial_len = data.cards.len();
+    data.cards.retain(|c| c.id != card_id);
+    
+    if data.cards.len() != initial_len {
+        save_data(&data)?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+async fn select_directory(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let folder = app.dialog().file().blocking_pick_folder();
+    Ok(folder.map(|p| p.to_string()))
+}
+
+#[tauri::command]
+async fn scan_directory(path: String) -> Result<Vec<Book>, String> {
+    let dir_path = PathBuf::from(&path);
+    
+    if !dir_path.exists() || !dir_path.is_dir() {
+        return Err("目录不存在或不是有效目录".to_string());
+    }
+    
+    let mut books = Vec::new();
+    let supported_extensions = ["pdf", "epub", "mobi", "azw3", "txt", "md"];
+    
+    if let Ok(entries) = fs::read_dir(dir_path) {
+        for entry in entries.flatten() {
+            let file_path = entry.path();
+            
+            if let Some(ext) = file_path.extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_lowercase()) {
+                
+                if supported_extensions.contains(&ext.as_str()) {
+                    if let Some(file_name) = file_path.file_stem().and_then(|n| n.to_str()) {
+                        let book = Book {
+                            id: uuid::Uuid::new_v4().to_string(),
+                            title: file_name.to_string(),
+                            author: "".to_string(),
+                            cover_image: None,
+                            description: None,
+                            tags: vec![],
+                            reading_status: "to-read".to_string(),
+                            notes: None,
+                            file_path: Some(file_path.to_string_lossy().to_string()),
+                            created_at: chrono::Utc::now().to_rfc3339(),
+                            updated_at: chrono::Utc::now().to_rfc3339(),
+                        };
+                        books.push(book);
+                    }
+                }
+            }
+        }
+    }
+    
+    Ok(books)
+}
+
+#[tauri::command]
+async fn get_settings() -> Result<AppSettings, String> {
+    let data = load_data()?;
+    Ok(data.settings)
+}
+
+#[tauri::command]
+async fn update_settings(settings: AppSettings) -> Result<AppSettings, String> {
+    let mut data = load_data()?;
+    data.settings = settings.clone();
+    save_data(&data)?;
+    Ok(settings)
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            get_books,
+            add_book,
+            update_book,
+            delete_book,
+            get_cards,
+            get_random_card,
+            add_card,
+            update_card,
+            mark_card_mastered,
+            delete_card,
+            select_directory,
+            scan_directory,
+            get_settings,
+            update_settings,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

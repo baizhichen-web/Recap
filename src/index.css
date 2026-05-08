@@ -1,0 +1,51 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  @apply bg-cream-100 text-cream-800 min-h-screen font-body;
+}
+
+@layer components {
+  .card-base {
+    @apply bg-white rounded-xl shadow-card transition-all duration-200;
+  }
+  
+  .btn-primary {
+    @apply bg-cream-700 text-white px-4 py-2 rounded-lg text-sm font-medium 
+           transition-all duration-200 hover:bg-cream-800 active:scale-95;
+  }
+  
+  .btn-secondary {
+    @apply bg-cream-200 text-cream-800 px-4 py-2 rounded-lg text-sm font-medium 
+           transition-all duration-200 hover:bg-cream-300 active:scale-95;
+  }
+  
+  .input-base {
+    @apply w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm
+           focus:outline-none focus:ring-2 focus:ring-cream-400 transition-all duration-200;
+  }
+  
+  .perspective-1000 {
+    perspective: 1000px;
+  }
+  
+  .flip-card {
+    position: relative;
+    transform-style: preserve-3d;
+    transition: transform 0.6s;
+  }
+  
+  .flip-card.flipped {
+    transform: rotateY(180deg);
+  }
+  
+  .backface-hidden {
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+  
+  .rotate-y-180 {
+    transform: rotateY(180deg);
+  }
+}
